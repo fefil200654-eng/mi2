@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Salon Booking</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --tg-theme-bg-color: #212121;
+            --tg-theme-text-color: #ffffff;
+            --tg-theme-button-color: #ff527b;
+            --tg-theme-button-text-color: #ffffff;
+        }
+
+        body {
+            background-color: var(--tg-theme-bg-color);
+            color: var(--tg-theme-text-color);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1 { margin-bottom: 20px; font-size: 22px; }
+        h3 { margin-top: 20px; opacity: 0.7; font-weight: 400; font-size: 16px;}
+
+        /* Сетка календаря */
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .date-card {
+            background-color: rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            padding: 15px 5px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.2s;
+            border: 2px solid transparent;
+        }
+
+        .date-card.selected {
+            background-color: rgba(255, 82, 123, 0.15);
+            border-color: var(--tg-theme-button-color);
+            transform: scale(1.05);
+        }
+
+        .date-day { font-size: 18px; font-weight: bold; display: block; }
+        .date-wday { font-size: 12px; opacity: 0.6; }
+
+        /* Сетка времени */
+        .time-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            width: 100%;
+            max-width: 400px;
+            margin-top: 10px;
+            display: none; /* Скрыто пока не выбрана дата */
+        }
+
+        .time-btn {
+            background-color: rgba(255, 255, 255, 0.08);
+            border: none;
+            color: var(--tg-theme-text-color);
+            padding: 12px;
+            border-radius: 10px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .time-btn.selected {
+            background-color: var(--tg-theme-button-color);
+            color: var(--tg-theme-button-text-color);
+        }
+
+        /* Главная кнопка */
+        #mainButton {
+            margin-top: 30px;
+            background-color: var(--tg-theme-button-color);
+            color: var(--tg-theme-button-text-color);
+            border: none;
+            padding: 15px 40px;
+            border-radius: 15px;
+            font-size: 16px;
+            font-weight: bold;
+            width: 100%;
+            max-width: 350px;
+            cursor: pointer;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>✨ Запись в салон</h1>
+
+    <h3>Выберите дату</h3>
+    <div class="calendar-grid" id="calendar"></div>
+
+    <h3 id="timeTitle" style="display:none;">Выберите время</h3>
+    <div class="time-grid" id="timeGrid"></div>
+
+    <button id="mainButton" onclick="sendData()">Подтвердить запись</button>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Раскрыть на весь экран
+
+        // Применяем цвета из темы Telegram
+        document.documentElement.style.setProperty('--tg-theme-bg-color', tg.themeParams.bg_color || '#212121');
+        document.documentElement.style.setProperty('--tg-theme-text-color', tg.themeParams.text_color || '#ffffff');
+        document.documentElement.style.setProperty('--tg-theme-button-color', tg.themeParams.button_color || '#ff527b');
+        document.documentElement.style.setProperty('--tg-theme-button-text-color', tg.themeParams.button_text_color || '#ffffff');
+
+        let selectedDate = null;
+        let selectedTime = null;
+
+        // Генерация дат (следующие 8 дней)
+        const calendarDiv = document.getElementById('calendar');
+        const days = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+        const today = new Date();
+
+        for (let i = 0; i < 8; i++) {
+            let d = new Date();
+            d.setDate(today.getDate() + i);
+
+            let dayStr = d.getDate();
+            let monthStr = d.getMonth() + 1;
+            let fullDate = `${d.getFullYear()}-${monthStr < 10 ? '0' + monthStr : monthStr}-${dayStr < 10 ? '0' + dayStr : dayStr}`;
+
+            let el = document.createElement('div');
+            el.className = 'date-card';
+            el.innerHTML = `<span class="date-day">${dayStr}.${monthStr < 10 ? '0' + monthStr : monthStr}</span><span class="date-wday">${days[d.getDay()]}</span>`;
+
+            el.onclick = () => selectDate(el, fullDate);
+            calendarDiv.appendChild(el);
+        }
+
+        // Статическое время (в идеале нужно грузить с сервера)
+        const timeSlots = ["10:00", "11:00", "12:00", "13:30", "15:00", "16:30", "18:00", "19:00", "20:00"];
+        const timeGrid = document.getElementById('timeGrid');
+
+        timeSlots.forEach(time => {
+            let btn = document.createElement('button');
+            btn.className = 'time-btn';
+            btn.innerText = time;
+            btn.onclick = () => selectTime(btn, time);
+            timeGrid.appendChild(btn);
+        });
+
+        function selectDate(el, date) {
+            // Сброс стиля
+            document.querySelectorAll('.date-card').forEach(c => c.classList.remove('selected'));
+            el.classList.add('selected');
+            selectedDate = date;
+
+            // Показать время
+            document.getElementById('timeTitle').style.display = 'block';
+            document.getElementById('timeGrid').style.display = 'grid';
+
+            // Сброс времени при смене даты
+            selectedTime = null;
+            document.querySelectorAll('.time-btn').forEach(b => b.classList.remove('selected'));
+            document.getElementById('mainButton').style.display = 'none';
+        }
+
+        function selectTime(btn, time) {
+            document.querySelectorAll('.time-btn').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            selectedTime = time;
+
+            // Показать кнопку подтверждения
+            const mainBtn = document.getElementById('mainButton');
+            mainBtn.style.display = 'block';
+            mainBtn.innerText = `Записаться на ${selectedDate} в ${selectedTime}`;
+        }
+
+        function sendData() {
+            if (!selectedDate || !selectedTime) return;
+
+            const data = JSON.stringify({
+                date: selectedDate,
+                time: selectedTime
+            });
+
+            // Отправляем данные обратно в бота
+            tg.sendData(data);
+        }
+    </script>
+</body>
+</html>
